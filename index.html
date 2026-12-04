@@ -443,7 +443,7 @@
     <button data-act="open-backup" data-mode="import">导入备份</button>
     <button class="danger" data-act="clear-all">清空全部数据</button>
     <button data-act="close-sheet" data-sheet="settingsSheet">关闭</button>
-    <div class="set-ver">人生规划操作系统 v2.1.0<br>数据只存在这台设备里，不过任何服务器</div>
+    <div class="set-ver">人生规划操作系统 v2.1.1<br>数据只存在这台设备里，不过任何服务器</div>
   </div>
 </div>
 
@@ -485,7 +485,7 @@
 <script>
 'use strict';
 /* ============ 常量 ============ */
-var APP_VERSION = '2.1.0';
+var APP_VERSION = '2.1.1';
 var CURRENT_V = 2; /* 数据结构版本（迁移位）：与此不符的旧数据走迁移，禁止静默清档 */
 var PWD = '6666';
 var LS_KEY = 'plan-release-v1';
@@ -1940,17 +1940,42 @@ if (typeof document!=='undefined' && document.addEventListener){
   document.addEventListener('focusout', function(){
     setTimeout(function(){ try{ window.scrollTo(0, window.scrollY||0); }catch(e){} }, 60);
   });
-  /* 输入时隐藏底部标签栏，避免键盘上方遮挡；失焦恢复 */
+  /* 底部标签栏显隐 —— 不变量：没有输入类元素聚焦时，标签栏必须可见。
+     背景（真机实报，v2.1.1 修）：微信/iOS WebView 里键盘收起时 focusout/blur 可能不触发，
+     旧版只靠 focusout 一条路恢复，事件一丢 hidebar 就永久卡死、菜单栏消失不回来。
+     现多路兜底：focusout 多次复查 + 看门狗轮询 + 点非输入区复查 + visualViewport 键盘收起检测。
+     kbGone：视口高度已复原（键盘确已收起）但焦点仍滞留在输入框时，以视口为准显示标签栏，直到下一次 focusin。 */
+  var kbGone=false, tbWatch=null, vvBase=0, vvShrunk=false;
+  function isFormEl(el){ if (!el) return false; var tn=el.tagName; return tn==='INPUT'||tn==='TEXTAREA'||tn==='SELECT'||el.isContentEditable===true; }
+  function syncTabbar(){
+    var tb=document.getElementById('tabbar'); if (!tb) return;
+    if (isFormEl(document.activeElement) && !kbGone){ tb.classList.add('hidebar'); }
+    else{
+      tb.classList.remove('hidebar');
+      if (tbWatch){ clearInterval(tbWatch); tbWatch=null; }
+    }
+  }
+  function armTbWatch(){ if (!tbWatch) tbWatch=setInterval(syncTabbar, 350); }
   document.addEventListener('focusin', function(e){
-    var tn=e.target && e.target.tagName;
-    if (tn==='INPUT'||tn==='TEXTAREA'||tn==='SELECT'){ var tb=document.getElementById('tabbar'); if (tb) tb.classList.add('hidebar'); }
+    if (isFormEl(e.target)){ kbGone=false; var tb=document.getElementById('tabbar'); if (tb) tb.classList.add('hidebar'); armTbWatch(); }
   });
   document.addEventListener('focusout', function(){
-    setTimeout(function(){
-      var a=document.activeElement, tn=a && a.tagName;
-      if (tn!=='INPUT'&&tn!=='TEXTAREA'&&tn!=='SELECT'){ var tb=document.getElementById('tabbar'); if (tb) tb.classList.remove('hidebar'); }
-    }, 80);
+    [60, 220, 500].forEach(function(d){ setTimeout(syncTabbar, d); });
   });
+  document.addEventListener('pointerdown', function(e){ if (!isFormEl(e.target)) setTimeout(syncTabbar, 30); }, true);
+  if (typeof window!=='undefined' && window.addEventListener){
+    window.addEventListener('resize', function(){ setTimeout(syncTabbar, 80); });
+    if (window.visualViewport && window.visualViewport.addEventListener){
+      vvBase=window.visualViewport.height||0;
+      window.visualViewport.addEventListener('resize', function(){
+        var h=window.visualViewport.height||0;
+        if (h>vvBase) vvBase=h;
+        if (vvBase && h<vvBase*0.85){ vvShrunk=true; }
+        else if (vvShrunk && h>=vvBase*0.97){ vvShrunk=false; kbGone=true; }
+        setTimeout(syncTabbar, 80);
+      });
+    }
+  }
   var gi=document.getElementById('gateInput');
   if (gi) gi.addEventListener('keydown', function(e){ if (e.key==='Enter') doUnlock(); });
   try{ renderAll(); }
