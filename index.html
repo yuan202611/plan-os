@@ -368,6 +368,27 @@
     #tabbar{ padding:5px; bottom:max(8px, env(safe-area-inset-bottom)); }
     #tabbar button{ padding:8px 14px; }
   }
+/* v2.3 refinement */
+:root {--ink:#252921;--sub:#66695f;--line:#e9e4d9;--bg:#f7f5ef;--orange:#c64f17;--orange-dark:#a93b0d;--orange-soft:#faede2;--rest:#e5eddf;--future:#f2efe8;--future-ink:#767266;--missed:#e8d9c7;}
+[hidden]{display:none!important}
+.home-title{margin-bottom:9px}
+.today-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 13px;padding:14px 16px;border:1px solid #e6dfd3;border-radius:16px;background:#f1ece0;}
+.today-head>div{min-width:0}.today-kicker{font-size:11px;font-weight:750;color:#6d5948;letter-spacing:.08em;margin-bottom:3px}
+.today-goal{font-size:16px;font-weight:760;overflow-wrap:anywhere;line-height:1.25}
+.today-cycle{flex:none;background:#fffdf7;border:1px solid #e4d7c5;border-radius:999px;padding:6px 9px;font-size:11px;font-weight:700;color:#79380f}
+.today-card{border-color:#dfc4ac;box-shadow:0 3px 14px rgba(75,55,33,.055);padding-top:14px}
+.today-card .next-line{margin:0 0 6px;font-size:13px}
+.task-button{width:100%;background:transparent;text-align:left;border-top:0;border-left:0;border-right:0;border-radius:0;min-height:48px;color:var(--ink);font:inherit}
+.task-button .t{overflow-wrap:anywhere;flex:1}.today-card .task-button.first-do{margin-left:0;width:100%;padding-left:0;border-left:none;background:#fcf6ec;border-radius:8px;box-shadow:inset 3px 0 var(--orange);padding-inline:11px}.task-button.done .t{color:#6f746b}
+.progress-card{margin-top:13px}.progress-card .bignum{font-size:32px}.progress-card .stage-line{font-size:13px}
+.wall-tools{display:flex;justify-content:flex-end;margin:-4px 0 9px}.wall-tools .btn-mini{min-height:40px}
+.cell{position:relative; font:inherit; font-size:12px; padding:0; min-width:0;}.cell small{position:absolute;font-size:8px;right:1px;top:0;line-height:1}.cell.rest{font-weight:700}
+.cell.today{outline:2px solid #822e0a;outline-offset:1px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:3px solid #9f410f;outline-offset:2px}
+#tabbar button{min-height:44px}.warnbar button{margin-left:5px}
+.goal-name,.gname,.lt,.minor-name,.share,.sub-line,.r-txt{overflow-wrap:anywhere}
+@media (min-width:720px){.today-head{padding:16px 20px}.today-card{padding-top:18px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
@@ -422,7 +443,7 @@
     <p id="cmSub"></p>
     <button class="primary" data-act="cm-done">将这天标为已打卡</button>
     <button class="restb" data-act="cm-rest">设为休息日</button>
-    <button data-act="cm-clear">清除标记</button>
+    <button data-act="cm-clear">恢复按任务自动判断</button>
     <button data-act="close-sheet" data-sheet="cellMenu">取消</button>
   </div>
 </div>
@@ -444,9 +465,11 @@
     <button data-act="load-example">载入示例先体验</button>
     <button data-act="open-backup" data-mode="export">导出备份</button>
     <button data-act="open-backup" data-mode="import">导入备份</button>
+    <button data-act="restore-last" id="restoreLastBtn" hidden>撤销上次导入／清空</button>
+    <button data-act="download-original" id="downloadOriginalBtn" hidden>下载恢复前的原始记录</button>
     <button class="danger" data-act="clear-all">清空全部数据</button>
     <button data-act="close-sheet" data-sheet="settingsSheet">关闭</button>
-    <div class="set-ver">人生规划操作系统 v2.2.0<br>数据只存在这台设备里，不过任何服务器</div>
+    <div class="set-ver">人生规划操作系统 v2.3.0<br>记录保存在当前浏览器。开启口令不加密记录；请勿公开分享备份。</div>
   </div>
 </div>
 
@@ -483,12 +506,12 @@
   </div>
 </div>
 
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 'use strict';
 /* ============ 常量 ============ */
-var APP_VERSION = '2.2.0';
+var APP_VERSION = '2.3.0';
 var CURRENT_V = 2; /* 数据结构版本（迁移位）：与此不符的旧数据走迁移，禁止静默清档 */
 var PWD = '6666';
 var LS_KEY = 'plan-release-v1';
@@ -497,6 +520,7 @@ var BACKUP_KEY = 'plan-backup-v1';
 var EXAMPLE_KEY = 'plan-example-v1';
 var UI_KEY = 'plan-ui-v1';
 var IMPORT_BACKUP_KEY = 'plan-import-backup-v1';
+var LEGACY_SNAPSHOT_KEY = 'plan-before-23-v1';
 var MAX_MINOR = 2;
 var PERIODS = [30, 66, 90, 100];
 
@@ -506,7 +530,7 @@ var PERIODS = [30, 66, 90, 100];
    任何异常自动降级为内存存储（本会话内有效），保证存储故障永远不
    中断点击处理与页面渲染。业务代码禁止直接调用 localStorage。 */
 var safeStore = (function(){
-  var mem = {}, alive = false;
+  var mem = Object.create(null), alive = false;
   try {
     var probeKey = '__plan_store_probe__';
     localStorage.setItem(probeKey, '1');
@@ -515,16 +539,16 @@ var safeStore = (function(){
   } catch(e){ alive = false; }
   return {
     get: function(k){
-      if (alive){ try { return localStorage.getItem(k); } catch(e){ alive = false; } }
+      try { var v=localStorage.getItem(k); if(v!==null) return v; } catch(e){}
       return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null;
     },
     set: function(k, v){
       mem[k] = String(v); /* 内存始终留一份，降级无缝衔接 */
-      if (alive){ try { localStorage.setItem(k, v); } catch(e){ alive = false; } }
+      try { localStorage.setItem(k, String(v)); alive = true; return true; } catch(e){ alive = false; return false; }
     },
     remove: function(k){
       delete mem[k];
-      if (alive){ try { localStorage.removeItem(k); } catch(e){ alive = false; } }
+      try { localStorage.removeItem(k); return true; } catch(e){ return false; }
     },
     persistent: function(){ return alive; }
   };
@@ -679,16 +703,16 @@ function todayStr(){ return fmt(new Date()); }
 function addDays(s, n){ var d=parseD(s); d.setDate(d.getDate()+n); return fmt(d); }
 function diffDays(a, b){ return Math.round((parseD(b)-parseD(a))/86400000); } /* b - a */
 function weekStartOf(s){ var d=parseD(s); var dow=(d.getDay()+6)%7; d.setDate(d.getDate()-dow); return fmt(d); } /* 周一 */
-function isDateStr(s){ return typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parseD(s).getTime()); }
+function isDateStr(s){ return typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parseD(s).getTime()) && fmt(parseD(s))===s; }
 
 /* ============ 数据消毒（load / 恢复备份 / 导入三条路径全过这里） ============
    原则：能修就修（补默认值、丢坏条目），整体不是对象才判不合格返回 null。
    坏数据不许静默吞掉：load 判不合格会先隔离原数据再重置（见 load）。 */
 var _uid = 1;
 function uid(){ return 'u'+(Date.now().toString(36))+(_uid++); }
-function cleanStr(v, max){ v = (typeof v==='string') ? v : (v==null ? '' : String(v)); return v.slice(0, max||200); }
+function cleanStr(v, max){ v = (typeof v==='string') ? v : (v==null ? '' : String(v)); return v; /* 旧版曾允许超过显示建议长度的输入，读档时不截断 */ }
 function sanitizeTasks(raw){
-  var out=[], seen={};
+  var out=[], seen=Object.create(null);
   if (!Array.isArray(raw)) return out;
   raw.forEach(function(t){
     if (!t || typeof t!=='object') return;
@@ -697,6 +721,7 @@ function sanitizeTasks(raw){
     seen[id]=1;
     var o={ id:id, name:name };
     if (isDateStr(t.createdAt)) o.createdAt=t.createdAt;
+    if (isDateStr(t.retiredAt)) o.retiredAt=t.retiredAt;
     out.push(o);
   });
   return out;
@@ -740,15 +765,19 @@ function sanitizeGoal(raw, kind){
     weeklyLog: sanitizeDateMap(raw.weeklyLog, null),
     checks: sanitizeDateMap(raw.checks, ['done','partial','rest']),
     taskLog: sanitizeDateMap(raw.taskLog, null) };
-  if (g.kind==='main'){
+  if (g.kind==='main'||(g.kind==='minor' && raw.archivedAt && Array.isArray(raw.milestones))){
     var ms=Array.isArray(raw.milestones) ? raw.milestones : [];
     for (var i=0;i<3;i++){
       var m=ms[i];
       if (m && typeof m==='object') g.milestones.push({ name: cleanStr(m.name,40).replace(/^\s+|\s+$/g,'') || ('阶段 '+(i+1)),
-        subs: Array.isArray(m.subs) ? m.subs.filter(function(s){ return typeof s==='string'; }).map(function(s){ return cleanStr(s,80).replace(/^\s+|\s+$/g,''); }).filter(Boolean).slice(0,12) : [] });
+        subs: Array.isArray(m.subs) ? m.subs.filter(function(s){ return typeof s==='string'; }).map(function(s){ return cleanStr(s,80).replace(/^\s+|\s+$/g,''); }).filter(Boolean) : [] });
       else g.milestones.push({ name:'阶段 '+(i+1), subs:[] });
     }
   }
+  if (isDateStr(raw.startedRulesAt)) g.startedRulesAt=raw.startedRulesAt;
+  g.retiredTasks=sanitizeTasks(raw.retiredTasks);
+  g.retiredWeeklyTasks=sanitizeTasks(raw.retiredWeeklyTasks);
+  g.manualChecks=sanitizeDateMap(raw.manualChecks,['done','rest','clear']);
   if (isDateStr(raw.archivedAt)) g.archivedAt=raw.archivedAt;
   if (raw.reviewsSnapshot && typeof raw.reviewsSnapshot==='object') g.reviewsSnapshot=sanitizeReviews(raw.reviewsSnapshot);
   if (Array.isArray(raw.logSnapshot)) g.logSnapshot=sanitizeLog(raw.logSnapshot, g.startDate);
@@ -759,17 +788,19 @@ function sanitizeState(raw){
   var st=emptyState();
   st.main = raw.main ? sanitizeGoal(raw.main, 'main') : null;
   if (Array.isArray(raw.minors)) raw.minors.forEach(function(m){ var g=sanitizeGoal(m,'minor'); if (g && st.minors.length<MAX_MINOR) st.minors.push(g); });
-  if (Array.isArray(raw.archived)) raw.archived.forEach(function(m){ var g=sanitizeGoal(m,'main'); if (g) st.archived.push(g); });
+  if (Array.isArray(raw.archived)) raw.archived.forEach(function(m){ var g=sanitizeGoal(m,m&&m.kind==='minor'?'minor':'main'); if (g) st.archived.push(g); });
   if (Array.isArray(raw.todos)) raw.todos.forEach(function(t){
     if (t && typeof t==='object' && cleanStr(t.text,120).replace(/^\s+|\s+$/g,'')) st.todos.push({ id:(typeof t.id==='string'&&t.id)?t.id:uid(), text:cleanStr(t.text,120), done:!!t.done });
   });
   st.log = sanitizeLog(raw.log, todayStr());
   st.reviews = sanitizeReviews(raw.reviews);
+  if(raw._plan23===true) st._plan23=true;
   return st;
 }
 /* 版本迁移：v 与 CURRENT_V 不符时走这里补新字段，禁止静默清档 */
 function migrateIfNeeded(raw){
   if (!raw || typeof raw!=='object' || Array.isArray(raw)) return null;
+  if (raw.v!=null && raw.v!==1 && raw.v!==CURRENT_V) return null;
   var st=sanitizeState(raw);
   if (!st) return null;
   if (raw.v===CURRENT_V) return { state:st, migrated:false };
@@ -790,84 +821,145 @@ var state = emptyState();
 var recoveredNote = null; /* 数据自愈/迁移的一次性提示，renderAll 时 Toast */
 var _dateCache = (typeof WeakMap!=='undefined') ? new WeakMap() : null;
 function bustDateCache(g){ if (_dateCache && g) _dateCache.delete(g); }
-function save(){
-  if (_dateCache) allGoals().concat(state.archived).forEach(function(g){ _dateCache.delete(g); });
-  try{ safeStore.set(LS_KEY, JSON.stringify(state)); }catch(e){}
+var diskBaseline=null, committed=null, blockedRaw=null, blockedReason='', failedDraft=null;
+var legacyExample=false, legacyNeedsCopy=false, exampleSession=false, realBeforeExample=null;
+function objectRecord(v){ return !!v && typeof v==='object' && !Array.isArray(v); }
+function validBackup(x){
+  if(!objectRecord(x) || !Object.prototype.hasOwnProperty.call(x,'main')) return false;
+  if(x.v!=null && x.v!==1 && x.v!==2) return false;
+  if(x.v===2 && (!Array.isArray(x.archived)||!Array.isArray(x.minors)||!Array.isArray(x.todos)||!Array.isArray(x.log)||!objectRecord(x.reviews))) return false;
+  for(var k of ['archived','minors','todos','log']) if(k in x && !Array.isArray(x[k])) return false;
+  if('reviews' in x && !objectRecord(x.reviews)) return false;
+  if(x.minors && x.minors.length>MAX_MINOR) return false;
+  var ids=new Set();
+  return x.main!==undefined && [x.main].filter(g=>g!==null).concat(x.minors||[],x.archived||[]).every(function(g){
+    if(!objectRecord(g)||!isDateStr(g.startDate)) return false;
+    if(g.id){ if(ids.has(g.id)) return false; ids.add(g.id); }
+    for(var k of ['tasks','weeklyTasks','retiredTasks','retiredWeeklyTasks']) if(k in g){
+      if(!Array.isArray(g[k])) return false; var seen=new Set();
+      if(!g[k].every(function(t){ if(!objectRecord(t)||typeof t.name!=='string'||!t.name.trim()) return false;
+        if(t.id){ if(seen.has(t.id)) return false; seen.add(t.id); } return true; })) return false;
+    }
+    if('days' in g && (!Number.isInteger(Number(g.days)) || Number(g.days)<1 || Number(g.days)>366))return false;
+    for(var k of ['checks','taskLog','weeklyLog','manualChecks']) if(k in g){
+      if(!objectRecord(g[k])) return false;
+      if(!Object.keys(g[k]).every(function(ds){
+        if(!isDateStr(ds))return false; var value=g[k][ds];
+        return k==='checks'?['done','partial','rest'].includes(value):k==='manualChecks'?['done','rest','clear'].includes(value):Array.isArray(value)&&value.every(function(x){return typeof x==='string';});
+      }))return false;
+    }
+    return true;
+  });
 }
-function quarantine(rawStr){
-  try{ safeStore.set('plan-corrupt-'+Date.now(), String(rawStr==null?'':rawStr)); }catch(e){}
+function decode(raw){
+  if(raw===null) return {state:emptyState()};
+  try{ var p=JSON.parse(raw); return validBackup(p)?migrateIfNeeded(p):null; }catch(e){ return null; }
+}
+function readDisk(){ return localStorage.getItem(LS_KEY); }
+function safeError(msg){ var e=new Error(msg); e.safeToShow=true; return e; }
+function guardWrite(){
+  var current;
+  try{ current=readDisk(); }catch(e){ throw safeError('本次未保存：浏览器存储不可用，请导出待保存内容。'); }
+  if(current!==diskBaseline) throw safeError('本次未保存：另一个标签页已更新。可导出待保存内容，刷新后再编辑。');
+  if(blockedRaw!==null) throw safeError('原记录无法读取，已原样保留。请先导出，或用有效备份恢复。');
+}
+function save(opts){
+  if (_dateCache) allGoals().concat(state.archived).forEach(function(g){ _dateCache.delete(g); });
+  if(exampleSession) return true;
+  var next;
+  try{
+    state._plan23=true;
+    next=JSON.stringify(state);
+    guardWrite();
+    if(legacyNeedsCopy){
+      var prior=legacyExample ? safeStore.get(BACKUP_KEY)||diskBaseline : diskBaseline;
+      if(prior!==null && !localStorage.getItem(LEGACY_SNAPSHOT_KEY) && !safeStore.set(LEGACY_SNAPSHOT_KEY,prior))
+        throw safeError('本次未保存：无法建立升级前备份，原记录未改动。');
+    }
+    if(!safeStore.set(LS_KEY,next)) throw safeError('本次未保存：浏览器写入失败。请导出待保存内容，原记录未覆盖。');
+    diskBaseline=next; committed=next; legacyNeedsCopy=false; failedDraft=null;
+    if(legacyExample){ safeStore.remove(EXAMPLE_KEY); legacyExample=false; }
+    return true;
+  }catch(e){
+    failedDraft=next||null;
+    state=committed?JSON.parse(committed):emptyState();
+    throw e;
+  }
 }
 function load(){
-  var rawStr=null;
-  try{ rawStr=safeStore.get(LS_KEY); }catch(e){}
-  if (!rawStr){ state=emptyState(); return; }
-  var parsed=null;
-  try{ parsed=JSON.parse(rawStr); }catch(e){ parsed=null; }
-  var res = parsed ? migrateIfNeeded(parsed) : null;
-  if (!res){
-    quarantine(rawStr); /* 坏数据先隔离留证，再重置，绝不静默吞掉 */
+  blockedRaw=null; blockedReason='';
+  try{ diskBaseline=readDisk(); }catch(e){ diskBaseline=null; }
+  legacyExample=safeStore.get(EXAMPLE_KEY)==='1';
+  var raw=diskBaseline, mainRead=decode(raw);
+  if(legacyExample && !(mainRead && mainRead.state._plan23)){
+    var legacyBackup=safeStore.get(BACKUP_KEY);
+    if(legacyBackup!==null){ raw=legacyBackup; mainRead=decode(raw); }
+    else if(mainRead && (!(mainRead.state.main) || (mainRead.state.main.templateId==='kaoyan' && mainRead.state.main.name==='考研上岸'))){
+      recoveredNote='旧版示例没有可恢复的真实计划备份。原始文件不会自动覆盖，可从设置导出。';
+      raw=diskBaseline; mainRead=null;
+    }
+  } else { legacyExample=false; }
+  if(!mainRead){
+    blockedRaw=raw===null?'':raw;
+    blockedReason='原始记录无法安全读取，已保留；不会自动清档或覆盖。可从设置导出原始记录，或导入一份有效备份恢复。';
     state=emptyState();
-    recoveredNote='检测到数据异常，已隔离备份并重置，可以放心重新开始';
-    save();
-    return;
+  } else {
+    state=mainRead.state;
+    legacyNeedsCopy=raw!==null && !state._plan23;
   }
-  state=res.state;
-  if (res.migrated){
-    logChange(todayStr(), '数据已升级到新版本（v'+CURRENT_V+'），原计划完整保留');
-    recoveredNote='数据已升级到新版本，原计划完整保留';
-    save();
-  }
+  committed=JSON.stringify(state);
 }
+
 function logChange(dateStr, text){ state.log.unshift({ date:dateStr, text:text }); if (state.log.length>200) state.log.length=200; }
 function allGoals(){ var r=[]; if (state.main) r.push(state.main); return r.concat(state.minors); }
 function goalById(id){ var gs=allGoals(); for (var i=0;i<gs.length;i++) if (gs[i].id===id) return gs[i]; return null; }
 function archivedById(id){ for (var i=0;i<state.archived.length;i++) if (state.archived[i].id===id) return state.archived[i]; return null; }
 
 /* ============ 导出 / 导入 ============ */
-function serializeState(){ return JSON.stringify(state); }
-function importFromText(text){
-  var parsed=null;
-  try{ parsed=JSON.parse(String(text==null?'':text).replace(/^\s+|\s+$/g,'')); }catch(e){ parsed=null; }
-  if (!parsed) return { ok:false, reason:'备份码没读出来：确认复制的是完整的备份码，或换下载的 .json 文件试试。' };
-  var res=migrateIfNeeded(parsed);
-  if (!res) return { ok:false, reason:'这份备份结构不对，没有导入任何东西，你现在的数据原样保留。' };
-  try{ safeStore.set(IMPORT_BACKUP_KEY, JSON.stringify(state)); }catch(e){} /* 导入前先自动备份当前数据 */
-  state=res.state;
-  try{ safeStore.remove(EXAMPLE_KEY); }catch(e){}
-  save();
-  return { ok:true };
+function serializeState(){
+  // 示例只允许导出真实计划。保持 v2 数据壳，供旧版读取基础数据。
+  if(blockedRaw!==null) return blockedRaw;
+  var st=JSON.parse(exampleSession?realBeforeExample:JSON.stringify(state));
+  st._uiExport=uiPrefs(); return JSON.stringify(st);
 }
-
-/* ============ 示例模式（带备份，可一键返回） ============ */
-function isExampleMode(){ return safeStore.get(EXAMPLE_KEY)==='1'; }
-function hasBackup(){ return !!safeStore.get(BACKUP_KEY); }
+function parseBackup(text){
+  try{
+    var p=JSON.parse(String(text||'').replace(/^\uFEFF/,'').trim());
+    if(!validBackup(p)) return null;
+    var r=migrateIfNeeded(p); if(!r) return null;
+    return {state:r.state,prefs:objectRecord(p._uiExport)?p._uiExport:null};
+  }catch(e){ return null; }
+}
+function importFromText(text){
+  if(exampleSession) throw safeError('请先退出示例，再恢复真实计划。');
+  var res=parseBackup(text);
+  if(!res) throw safeError('备份格式不正确、内容不完整或来自不支持的版本。现有记录未改动。');
+  var conserve=blockedRaw!==null?blockedRaw:serializeState(), oldBlocked=blockedRaw, oldReason=blockedReason, oldDraft=failedDraft;
+  if(readDisk()!==diskBaseline) throw safeError('发现其他标签页已更新。请刷新后再导入。');
+  if(!safeStore.set(IMPORT_BACKUP_KEY,conserve)) throw safeError('无法保存导入前备份，已取消导入。现有记录未改动。');
+  if(oldBlocked!==null && !safeStore.set('plan-recovery-original-v1',oldBlocked)) throw safeError('无法另存原始文件，已取消恢复。');
+  try{
+    blockedRaw=null; blockedReason=''; state=res.state; save();
+  }catch(e){ blockedRaw=oldBlocked; blockedReason=oldReason; failedDraft=oldDraft; throw e; }
+  if(res.prefs && !safeStore.set(UI_KEY,JSON.stringify(res.prefs))) return '计划已恢复，界面偏好未能写入';
+  return oldBlocked===null?'导入成功，旧记录可从设置找回':'已导入有效备份；原始文件仍保留在本机';
+}
+function isExampleMode(){ return exampleSession; }
+function hasBackup(){ return realBeforeExample!==null; }
 function enterExample(){
-  if (!isExampleMode()){
-    /* 载入示例前自动备份当前用户数据；已在示例中则保留最初的备份不动 */
-    if (state.main || state.log.length || state.todos.length){
-      try{ safeStore.set(BACKUP_KEY, JSON.stringify(state)); }catch(e){}
-    }
-  }
-  state = makeExample(todayStr());
-  try{ safeStore.set(EXAMPLE_KEY,'1'); }catch(e){}
-  save();
+  if(!exampleSession){ realBeforeExample=JSON.stringify(state); exampleSession=true; }
+  state=makeExample(todayStr());
 }
 function exitExample(){
-  var raw=null; try{ raw=safeStore.get(BACKUP_KEY); }catch(e){}
-  var restored=false;
-  if (raw){ try{ var p=JSON.parse(raw); var res=p?migrateIfNeeded(p):null; if (res){ state=res.state; restored=true; } }catch(e){} }
-  if (!restored) state=emptyState();
-  try{ safeStore.remove(BACKUP_KEY); safeStore.remove(EXAMPLE_KEY); }catch(e){}
-  save();
-  return restored;
+  if(!exampleSession) return false;
+  exampleSession=false; state=JSON.parse(realBeforeExample||committed||'null')||emptyState(); realBeforeExample=null;
+  return true;
 }
 function clearAll(){
-  /* 示例模式下清空只清示例：有备份则自动恢复用户计划（防误删陷阱） */
-  if (isExampleMode()){ exitExample(); return 'example'; }
-  state=emptyState();
-  try{ safeStore.remove(BACKUP_KEY); safeStore.remove(EXAMPLE_KEY); }catch(e){}
-  save();
-  return 'all';
+  if(exampleSession){ exitExample(); return 'example'; }
+  guardWrite();
+  if(!safeStore.set(IMPORT_BACKUP_KEY,serializeState())) throw safeError('无法先保存撤销备份，未清空原数据。');
+  state=emptyState(); save(); return 'all';
 }
 
 /* ============ 界面偏好（手风琴展开状态 / 引导关闭等，持久化） ============ */
@@ -877,6 +969,7 @@ function uiPrefs(){
 }
 function setUiPref(key, val){
   var p=uiPrefs(); p[key]=val;
+  if(exampleSession) return;
   try{ safeStore.set(UI_KEY, JSON.stringify(p)); }catch(e){}
 }
 function uiSectionOpen(key, defOpen){
@@ -895,6 +988,13 @@ function periodEnd(g){ return addDays(g.startDate, g.days-1); }
 function dayIndex(g, today){ /* 1 起；未开始=0；已结束=days+超出 */
   var d = diffDays(g.startDate, today) + 1; return d<0?0:d; }
 function isFinished(g, today){ return dayIndex(g, today) > g.days; }
+function canLogToday(g,today){ return today>=g.startDate && today<=periodEnd(g); }
+function autoCheck(g,ds){
+  var live=g.tasks.concat(g.retiredTasks||[]).filter(function(t){return (t.createdAt||g.startDate)<=ds && (!t.retiredAt||ds<t.retiredAt);});
+  var did=g.taskLog[ds]||[], n=live.filter(function(t){return did.indexOf(t.id)>=0;}).length;
+  return n && live.length ? (n===live.length?'done':'partial') : null;
+}
+function adoptRules(g,ds){ if(!g.startedRulesAt) g.startedRulesAt=ds; }
 /* 两个日期集合，语义分开，别混用：
    settledDates  —— 完成率口径：周期内 < 今天的每一天，加上"今天且已有打卡标记"的今天。
                     今天只勾了一部分任务但还没形成标记时，不算已记录（完成率不被半天污染）。
@@ -958,22 +1058,22 @@ function currentMsIndex(g, today){
    周中新增任务只从创建日起计入分母，删任务同步清其 taskLog，周统计不被追溯污染。 */
 function weekStatsFor(g, ws, today){
   var we=addDays(ws,6), ad=activityDates(g,today), days=0, tasksDone=0, tasksTotal=0, weekChecked=0;
-  var perTask={}; g.tasks.forEach(function(t){ perTask[t.id]={ done:0, opp:0 }; });
-  for (var i=0;i<ad.length;i++){ var ds=ad[i]; if (ds<ws||ds>we) continue; days++;
+  var tasks=g.tasks.concat(g.retiredTasks||[]), perTask=Object.create(null); tasks.forEach(function(t){ perTask[t.id]={ done:0, opp:0 }; });
+  for (var i=0;i<ad.length;i++){ var ds=ad[i]; if (ds<ws||ds>we) continue; var cv=g.checks[ds]; if(cv==='rest' && ((g.manualChecks&&g.manualChecks[ds]==='rest') || (g.startedRulesAt && ds>=g.startedRulesAt))) continue; days++;
     var did=g.taskLog[ds]||[];
-    for (var j=0;j<g.tasks.length;j++){ var t=g.tasks[j], ca=t.createdAt||g.startDate;
-      if (ca<=ds){ perTask[t.id].opp++; tasksTotal++; if (did.indexOf(t.id)>=0){ perTask[t.id].done++; tasksDone++; } } }
+    for (var j=0;j<tasks.length;j++){ var t=tasks[j], ca=t.createdAt||g.startDate;
+      if (ca<=ds && (!t.retiredAt || ds<t.retiredAt || did.indexOf(t.id)>=0)){ perTask[t.id].opp++; tasksTotal++; if (did.indexOf(t.id)>=0){ perTask[t.id].done++; tasksDone++; } } }
     var cv=g.checks[ds]; if (cv==='done'||cv==='partial') weekChecked++;
   }
   var stuck=null, stuckMissed=0;
-  g.tasks.forEach(function(t){ var p=perTask[t.id]; if (!p||p.opp===0) return;
+  tasks.forEach(function(t){ var p=perTask[t.id]; if (!p||p.opp===0) return;
     var missed=p.opp-p.done; if (missed>stuckMissed){ stuckMissed=missed; stuck=t; } });
   return { start:ws, end:we, days:days, tasksDone:tasksDone, tasksTotal:tasksTotal,
     rate: tasksTotal>0 ? tasksDone/tasksTotal : null,
     stuck: stuckMissed>0?stuck:null, stuckMissed:stuckMissed, weekChecked:weekChecked };
 }
 function weekStats(g, today){ return weekStatsFor(g, weekStartOf(today), today); }
-function weekIndexOf(g, today){ var di=dayIndex(g,today); return di<1?1:Math.ceil(di/7); }
+function weekIndexOf(g, today){ return Math.max(1,1+Math.round(diffDays(weekStartOf(g.startDate),weekStartOf(today))/7)); }
 function weekTip(g, today){ var t=tplById(g.templateId); var idx=(weekIndexOf(g,today)-1)%t.tips.length; return t.tips[idx]; }
 
 /* ============ 多目标硬约束（文案只讲用户好处） ============ */
@@ -984,7 +1084,13 @@ function canAddGoal(kind){
 }
 function addGoal(kind, goal){
   var c=canAddGoal(kind); if (!c.ok) return c;
-  if (kind==='main') state.main=goal; else state.minors.push(goal);
+  adoptRules(goal,goal.startDate);
+  if (kind==='main'){
+    // 旧版归档后若留有同周复盘，只清掉已原样存在于最近一次归档的副本。
+    var prevMain=state.archived.find(function(g){return g.kind==='main';}); var rs=prevMain&&prevMain.reviewsSnapshot;
+    if(rs) Object.keys(rs).forEach(function(k){if(JSON.stringify(state.reviews[k])===JSON.stringify(rs[k]))delete state.reviews[k];});
+    state.main=goal;
+  } else state.minors.push(goal);
   return { ok:true };
 }
 
@@ -1008,11 +1114,13 @@ function toggleTask(g, dateStr, taskId){
   var did=(g.taskLog[dateStr]||[]).slice(), ix=did.indexOf(taskId);
   if (ix>=0) did.splice(ix,1); else did.push(taskId);
   if (did.length) g.taskLog[dateStr]=did; else delete g.taskLog[dateStr];
-  /* 保底打卡：完成 ≥1 项记 partial（连续不断）；全部完成记 done；全取消则撤销自动标记。
-     休息日优先保留，除非全部完成升级为 done。 */
-  if (g.tasks.length>0 && did.length>=g.tasks.length){ g.checks[dateStr]='done'; }
-  else if (did.length>0){ if (g.checks[dateStr]!=='rest') g.checks[dateStr]='partial'; }
-  else if (g.checks[dateStr]==='done' || g.checks[dateStr]==='partial'){ delete g.checks[dateStr]; }
+  // 手动补卡与勾任务分开，保留老记录；自动结果只由当天仍有效的任务决定。
+  g.manualChecks=g.manualChecks||{};
+  if(g.manualChecks[dateStr]==='clear') delete g.manualChecks[dateStr];
+  adoptRules(g,dateStr);
+  if(!g.manualChecks[dateStr]){
+    var check=autoCheck(g,dateStr); if(check)g.checks[dateStr]=check;else delete g.checks[dateStr];
+  }
   bustDateCache(g);
   return did.length;
 }
@@ -1027,10 +1135,14 @@ function toggleWeeklyTask(g, weekStart, taskId){
   if (did.length) g.weeklyLog[weekStart]=did; else delete g.weeklyLog[weekStart];
   return did.length;
 }
-function purgeTaskRefs(g, taskId){ /* 删任务时清掉它的每日/每周历史引用，避免统计残影 */
-  Object.keys(g.taskLog).forEach(function(ds){ g.taskLog[ds]=g.taskLog[ds].filter(function(x){ return x!==taskId; }); if (!g.taskLog[ds].length) delete g.taskLog[ds]; });
-  Object.keys(g.weeklyLog).forEach(function(ws){ g.weeklyLog[ws]=g.weeklyLog[ws].filter(function(x){ return x!==taskId; }); if (!g.weeklyLog[ws].length) delete g.weeklyLog[ws]; });
+function retireTask(g,t,isWeekly,ds){
+  var k=isWeekly?'retiredWeeklyTasks':'retiredTasks';
+  if(!g[k])g[k]=[];
+  t.retiredAt=ds; g[k].push(t);
   bustDateCache(g);
+}
+function activeCheckDate(g){
+  return g.archivedAt && g.archivedAt<todayStr()?g.archivedAt:todayStr();
 }
 
 /* ============ 目标生命周期：归档 ============ */
@@ -1038,12 +1150,12 @@ function archiveGoal(){
   var g=state.main; if (!g) return false;
   var today=todayStr(), end=periodEnd(g), firstWs=weekStartOf(g.startDate), lastWs=weekStartOf(end);
   var rs={};
-  Object.keys(state.reviews).forEach(function(k){ if (k>=firstWs && k<=lastWs) rs[k]=state.reviews[k]; });
+  Object.keys(state.reviews).forEach(function(k){ rs[k]=state.reviews[k]; });
   g.reviewsSnapshot=rs;
   g.logSnapshot=state.log.filter(function(e){ return e.date>=g.startDate && e.date<=today; }).slice(0,200);
   g.archivedAt=today;
   state.archived.unshift(g);
-  state.main=null;
+  state.main=null; state.reviews={};
   logChange(today, '归档目标「'+g.name+'」');
   save();
   return true;
@@ -1083,11 +1195,12 @@ function showToast(msg){
   toastTimer=setTimeout(function(){ t.classList.remove('show'); }, 2200);
 }
 /* ---- 弹层栈：打开 pushState，系统返回键先关弹层；打开时锁 body 滚动 ---- */
-var overlayStack=[];
+var overlayStack=[], overlayFocus={};
 function openOverlay(id){
   var el=document.getElementById(id); if (!el) return;
   el.classList.add('on');
-  if (overlayStack.indexOf(id)<0) overlayStack.push(id);
+  if (overlayStack.indexOf(id)<0){overlayStack.push(id);overlayFocus[id]=document.activeElement;}
+  var panel=el.querySelector('.sheet'); if(panel){panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');var title=panel.querySelector('h4');if(title)panel.setAttribute('aria-label',title.textContent);panel.tabIndex=-1;panel.focus({preventScroll:true});}
   if (document.body && document.body.classList) document.body.classList.add('locked');
   if (typeof window!=='undefined' && window.history && window.history.pushState){
     try{ window.history.pushState({ planOverlay:id }, ''); }catch(e){}
@@ -1099,6 +1212,7 @@ function closeOverlay(id){
   if (!overlayStack.length && document.body && document.body.classList) document.body.classList.remove('locked');
   if (id==='cellMenu') cmTarget=null;
   if (id==='modal') modalState=null;
+  var from=overlayFocus[id]; delete overlayFocus[id]; if(from && from.isConnected && from!==document.body && from.getClientRects().length) from.focus({preventScroll:true});
 }
 function closeTopOverlay(){
   if (!overlayStack.length) return false;
@@ -1152,22 +1266,22 @@ function msEditHtml(m, i, days, prefix){
 }
 function taskEditRowsHtml(tasks, prefix){
   return tasks.map(function(t){
-    return '<div class="task-edit"><input type="text" data-field="'+prefix+'-task-name" data-tid="'+t.id+'" value="'+esc(t.name)+'"><span class="del" data-act="'+prefix+'-task-del" data-tid="'+t.id+'">×</span></div>';
+    return '<div class="task-edit"><input type="text" data-field="'+prefix+'-task-name" data-tid="'+esc(t.id)+'" value="'+esc(t.name)+'"><span class="del" data-act="'+prefix+'-task-del" data-tid="'+esc(t.id)+'">×</span></div>';
   }).join('');
 }
 function taskRowsHtml(g, today, locked, markFirst){
   var marked=false;
   return g.tasks.map(function(t){ var done=taskDoneOn(g,today,t.id);
-    if (locked) return '<div class="task locked'+(done?' done':'')+'"><span class="box">'+(done?'✓':'')+'</span><span class="t">'+esc(t.name)+'</span></div>';
+    if (locked) return '<div class="task locked'+(done?' done':'')+'"><span class="box" aria-hidden="true">'+(done?'✓':'')+'</span><span class="t">'+esc(t.name)+'</span></div>';
     var firstCls='', pill='';
     if (markFirst && !done && !marked){ marked=true; firstCls=' first-do'; pill='<span class="first-pill">先做</span>'; }
-    return '<div class="task'+(done?' done':'')+firstCls+'" data-act="toggle-task" data-gid="'+g.id+'" data-tid="'+t.id+'"><span class="box">'+(done?'✓':'')+'</span><span class="t">'+esc(t.name)+'</span>'+pill+'</div>'; }).join('');
+    return '<button type="button" class="task task-button'+(done?' done':'')+firstCls+'" aria-pressed="'+done+'" data-act="toggle-task" data-gid="'+esc(g.id)+'" data-tid="'+esc(t.id)+'"><span class="box">'+(done?'✓':'')+'</span><span class="t">'+esc(t.name)+'</span>'+pill+'</button>'; }).join('');
 }
 function weeklyRowsHtml(g, today, locked){
   var ws=weekStartOf(today);
   return g.weeklyTasks.map(function(t){ var done=weeklyDoneOn(g,ws,t.id);
-    if (locked) return '<div class="task locked'+(done?' done':'')+'"><span class="box">'+(done?'✓':'')+'</span><span class="t">'+esc(t.name)+'</span></div>';
-    return '<div class="task'+(done?' done':'')+'" data-act="toggle-weekly" data-gid="'+g.id+'" data-tid="'+t.id+'"><span class="box">'+(done?'✓':'')+'</span><span class="t">'+esc(t.name)+'</span></div>'; }).join('');
+    if (locked) return '<div class="task locked'+(done?' done':'')+'"><span class="box" aria-hidden="true">'+(done?'✓':'')+'</span><span class="t">'+esc(t.name)+'</span></div>';
+    return '<button type="button" class="task task-button'+(done?' done':'')+'" aria-pressed="'+done+'" data-act="toggle-weekly" data-gid="'+esc(g.id)+'" data-tid="'+esc(t.id)+'"><span class="box">'+(done?'✓':'')+'</span><span class="t">'+esc(t.name)+'</span></button>'; }).join('');
 }
 function accHeadHtml(act, title, summary, extraAttrs){
   return '<div class="acc-head" data-act="'+act+'"'+(extraAttrs||'')+'><span class="acc-title">'+title+'</span>'
@@ -1177,14 +1291,14 @@ function accHeadHtml(act, title, summary, extraAttrs){
 /* ============ 渲染：引导（先选模板 → 再定方向 → 微调） ============ */
 function renderSetup(){
   var d=ensureDraft(), tpl=tplById(d.templateId);
-  var chips=TEMPLATES.map(function(t){ return '<span class="chip'+(d.templateId===t.id?' on':'')+'" data-act="su-tpl" data-id="'+t.id+'">'+t.name+'</span>'; }).join('');
+  var chips=TEMPLATES.map(function(t){ return '<span class="chip'+(d.templateId===t.id?' on':'')+'" data-act="su-tpl" data-id="'+esc(t.id)+'">'+t.name+'</span>'; }).join('');
   var pchips=PERIODS.map(function(p){ return '<span class="chip'+(d.days===p?' on':'')+'" data-act="su-days" data-d="'+p+'">'+p+' 天</span>'; }).join('');
   var msHtml=d.milestones.map(function(m,i){ return msEditHtml(m,i,d.days,'su'); }).join('');
   var h='';
   if (state.archived.length){
     var last=state.archived[0];
     h+='<div class="card"><h3>再来一程？</h3><p class="hint" style="margin:0 0 12px">上一程「'+esc(last.name)+'」已经归档。一键复制它的模板和任务，改个日期就能重新出发。</p>'
-      +'<div class="btn-row"><button class="btn" data-act="arch-copy" data-gid="'+last.id+'">复制上程设置</button><button class="btn-ghost" data-act="arch-view" data-gid="'+last.id+'">回看这一程</button></div></div>';
+      +'<div class="btn-row"><button class="btn" data-act="arch-copy" data-gid="'+esc(last.id)+'">复制上程设置</button><button class="btn-ghost" data-act="arch-view" data-gid="'+esc(last.id)+'">回看这一程</button></div></div>';
   }
   h+='<h1 class="page-h1">新建计划</h1>'
     +'<div class="card"><div class="step-kicker">第 1 步 · 选模板</div><div class="step-title">点一下，骨架自动生成</div>'
@@ -1211,6 +1325,7 @@ function renderSetup(){
     +'<button class="btn" data-act="su-start" style="margin-top:16px">开始我的计划</button></div></div>'
     +'<div class="card"><h3>还没想好？</h3><p class="hint" style="margin:0 0 12px">先载入一个考研示例，点着走一遍全流程，感觉对了再建自己的。</p>'
     +'<button class="btn-ghost" data-act="load-example">载入示例先体验</button></div>';
+  if(state.minors.length||state.todos.length) h+=sideGoalsHtml(todayStr());
   document.getElementById('view-setup').innerHTML=h;
 }
 
@@ -1229,8 +1344,8 @@ function guideStepsHtml(){
 }
 function renderHome(){
   var today=todayStr(), g=state.main, di=dayIndex(g,today), fin=isFinished(g,today);
-  var h='<h1 class="page-h1">总览</h1>';
-  if (fin){ h+=campHtml(g,today); document.getElementById('view-home').innerHTML=h; return; }
+  var h='<h1 class="page-h1 home-title">总览</h1>';
+  if (fin){ h+=(state.minors.length||state.todos.length?sideGoalsHtml(today):'')+campHtml(g,today); document.getElementById('view-home').innerHTML=h; return; }
   var ri=rateInfo(g,today), sk=streaks(g,today), ci=currentMsIndex(g,today);
   /* —— 漏打补救条（最近一个漏打日，一键设休息日） —— */
   var missed=latestMissedDate(g,today);
@@ -1257,7 +1372,7 @@ function renderHome(){
   /* —— 跨里程碑阶段完成卡（进入新阶段的第一周内可关闭） —— */
   if (ci>0 && di>=1){
     var r0=msRange(g.days,ci)[0];
-    if (di-r0<7 && !uiPrefs()['msSeen-'+g.id+'-'+ci]){
+    if (di-r0<7 && !uiPrefs()['msSeen-'+esc(g.id)+'-'+ci]){
       var prevP=msProgress(g,ci-1,today), pr=msRange(g.days,ci-1);
       h+='<div class="card"><h3>🎉 阶段完成：'+esc(g.milestones[ci-1].name)+' <span class="more">第 '+pr[0]+'–'+pr[1]+' 天</span></h3>'
         +'<p class="carry" style="margin-top:0">这一阶段你打卡 '+prevP.checked+' 天，完成率 '+prevP.pct+'%。新阶段「'+esc(g.milestones[ci].name)+'」已经开始，节奏别断。</p>'
@@ -1269,6 +1384,9 @@ function renderHome(){
         +'<button class="btn-ghost" data-act="ms-card-x" data-ci="'+ci+'" style="margin-top:12px">知道了，继续前进</button></div>';
     }
   }
+  var reminders=h.slice(h.indexOf('</h1>')+5); h=h.slice(0,h.indexOf('</h1>')+5);
+  var resting=g.checks[today]==='rest', todayLocked=di<1||resting;
+  h+='<div class="today-head"><div><div class="today-kicker">我的主攻计划</div><div class="today-goal">'+esc(g.name)+'</div></div><span class="today-cycle">'+(di<1?'尚未开始':'第 '+di+' / '+g.days+' 天')+'</span></div>';
   /* —— Hero —— */
   var remain = di<1 ? g.days : Math.max(0, g.days-di);
   var heroSub = di<1 ? '计划将于 '+g.startDate+' 开始' : '终点 '+periodEnd(g)+' · 还剩 '+remain+' 天';
@@ -1278,10 +1396,10 @@ function renderHome(){
   if (di>=1){
     var mp=msProgress(g,ci,today);
     if (ci<2){ var remainStage=msRange(g.days,ci+1)[0]-di;
-      stageLine='当前阶段「'+esc(g.milestones[ci].name)+'」已完成 '+mp.pct+'%，还剩 '+remainStage+' 天进入下一阶段'; }
-    else stageLine='最后一个阶段「'+esc(g.milestones[ci].name)+'」，已完成 '+mp.pct+'%，全力冲刺到终点';
+      stageLine='当前阶段「'+esc(g.milestones[ci].name)+'」的打卡率 '+mp.pct+'%，还剩 '+remainStage+' 天进入下一阶段'; }
+    else stageLine='最后一个阶段「'+esc(g.milestones[ci].name)+'」，打卡率 '+mp.pct+'%，全力冲刺到终点';
   } else stageLine='先熟悉一下每日任务，开始日一到就正式计数';
-  h+='<div class="hero"><div class="kicker">主攻目标 · '+esc(tplById(g.templateId).name)+'</div>'
+  var progressCard='<div class="hero progress-card"><div class="kicker">主攻目标 · '+esc(tplById(g.templateId).name)+'</div>'
     +'<div class="bignum">第 '+Math.min(Math.max(di,0),g.days)+' <small>/ '+g.days+' 天</small></div>'
     +'<div class="sub">'+heroSub+'</div>'
     +'<div class="gname">'+esc(g.name)+'</div>'
@@ -1296,17 +1414,19 @@ function renderHome(){
   var someDone = g.tasks.some(function(t){ return taskDoneOn(g,today,t.id); });
   var nextTask=null;
   for (var nti=0; nti<g.tasks.length; nti++){ if (!taskDoneOn(g,today,g.tasks[nti].id)){ nextTask=g.tasks[nti]; break; } }
-  h+='<div class="card"><h3>今日任务 <span class="more">'+today+'</span></h3>'
-    +(nextTask ? '<div class="next-line">今天先做这一件：<b>'+esc(nextTask.name)+'</b>，做完一件勾一件。</div>' : '')
-    + taskRowsHtml(g,today,false,true)
-    +'<div class="done-tip'+(allDone?' show':'')+'">'+DONE_MSGS[Math.max(0,di-1)%DONE_MSGS.length]+'</div>'
-    +(!allDone && someDone ? '<div class="part-tip">已记保底打卡：今天不管多忙，动了就不算断。有空再把剩下的勾完，就是满分。</div>':'')
+  h+='<div class="card today-card"><h3>今日任务 <span class="more">'+today+'</span></h3>'
+    +(di<1 ? '<p class="next-line">从 '+g.startDate+' 开始，今天可先查看任务。</p>' : resting ? '<p class="next-line">今天是休息日，已勾记录保留。<button class="btn-mini" data-act="resume-today">恢复打卡</button></p>' : nextTask ? '<p class="next-line">先做一件就算保底，剩下的按自己的节奏来。</p>' : '')
+    +(!g.tasks.length?'<p class="empty-note">没有每日任务，到计划页添加一项。</p>':'')
+    + taskRowsHtml(g,today,todayLocked,true)
+    +'<div class="done-tip'+(!todayLocked&&allDone?' show':'')+'">'+DONE_MSGS[Math.max(0,di-1)%DONE_MSGS.length]+'</div>'
+    +(!todayLocked && !allDone && someDone && g.checks[today]==='partial' ? '<div class="part-tip">已记保底打卡：今天不管多忙，动了就不算断。有空再把剩下的勾完，就是满分。</div>':'')
     +'</div>';
+  h+=progressCard+reminders;
   /* —— 本周任务（按周勾选，不进每日分母） —— */
   if (g.weeklyTasks.length){
     var wDoneN=g.weeklyTasks.filter(function(t){ return weeklyDoneOn(g,ws,t.id); }).length;
     h+='<div class="card"><h3>本周任务 <span class="more">已完成 '+wDoneN+'/'+g.weeklyTasks.length+'</span></h3>'
-      + weeklyRowsHtml(g,today,false)
+      + weeklyRowsHtml(g,today,di<1)
       +'<p class="hint">每周勾一次就行，不计入每日打卡和完成率。</p></div>';
   }
   /* —— 添加到桌面引导（可关闭，持久化）：排在今日任务之后，不抢第一件事的路 —— */
@@ -1314,6 +1434,11 @@ function renderHome(){
     h+='<div class="guide"><button class="g-x" data-act="guide-close" aria-label="关闭">×</button>'
       +'<h4>把我放到手机桌面，每天打开就能打卡</h4><p>'+guideStepsHtml()+'</p></div>';
   }
+  h+=sideGoalsHtml(today);
+  document.getElementById('view-home').innerHTML=h;
+}
+function sideGoalsHtml(today){
+  var h='';
   /* —— 并行小目标：手风琴 —— */
   var minorOpen=uiSectionOpen('minor', state.minors.length>0);
   var minorBody='';
@@ -1321,14 +1446,14 @@ function renderHome(){
     var mdi=dayIndex(mg,today), msk=streaks(mg,today), mfin=isFinished(mg,today);
     var mAll = mg.tasks.length>0 && mg.tasks.every(function(t){ return taskDoneOn(mg,today,t.id); });
     minorBody+='<div class="minor-block"><div class="minor-head"><div class="minor-name">'+esc(mg.name)+'<span class="minor-tag">小目标</span></div>'
-      +'<span class="ops" style="display:flex;gap:6px"><button class="btn-mini gray" data-act="minor-edit" data-gid="'+mg.id+'">编辑</button><button class="btn-mini gray" data-act="minor-del" data-gid="'+mg.id+'">删除</button></span></div>'
+      +'<span class="ops" style="display:flex;gap:6px"><button class="btn-mini gray" data-act="minor-edit" data-gid="'+esc(mg.id)+'">编辑</button><button class="btn-mini gray" data-act="minor-del" data-gid="'+esc(mg.id)+'">归档</button></span></div>'
       +'<p class="minor-meta">第 '+Math.min(Math.max(mdi,0),mg.days)+' / '+mg.days+' 天 · 已打卡 '+msk.total+' 天'+(mfin?' · 已到期':'')+'</p>'
       + taskRowsHtml(mg,today,mfin)
       +'<div class="done-tip'+(mAll && !mfin?' show':'')+'">今日已打卡 ✓</div></div>';
   });
   minorBody+='<div style="margin-top:12px">'
     +(state.minors.length>=MAX_MINOR
-      ? '<p class="empty-note">小目标已满（主攻 1＋小目标 '+MAX_MINOR+'）。先完成或删除一个，再加新的。</p>'
+      ? '<p class="empty-note">小目标已满（最多 '+MAX_MINOR+' 个）。结束一个后可停用，已打卡记录保留。</p>'
       : '<div class="field"><label>小目标名字</label><input type="text" id="minorName" placeholder="比如：每天读书、早睡"></div>'
         +'<div class="field"><label>每日任务 <span>（一行一个，最多 4 个）</span></label><textarea id="minorTasks" rows="3" placeholder="阅读 30 分钟&#10;写读书笔记"></textarea></div>'
         +'<div class="warn" id="minorWarn"></div>'
@@ -1341,13 +1466,13 @@ function renderHome(){
   var todoOpen=uiSectionOpen('todo', state.todos.length>0);
   var todoDoneN=state.todos.filter(function(t){ return t.done; }).length;
   var todoHtml=state.todos.map(function(td){
-    return '<div class="task'+(td.done?' done':'')+'"><span class="box" data-act="todo-toggle" data-id="'+td.id+'">'+(td.done?'✓':'')+'</span><span class="t" data-act="todo-toggle" data-id="'+td.id+'">'+esc(td.text)+'</span><span class="del" data-act="todo-del" data-id="'+td.id+'">×</span></div>'; }).join('');
+    return '<div class="task'+(td.done?' done':'')+'"><span class="box" data-act="todo-toggle" data-id="'+esc(td.id)+'">'+(td.done?'✓':'')+'</span><span class="t" data-act="todo-toggle" data-id="'+esc(td.id)+'">'+esc(td.text)+'</span><span class="del" data-act="todo-del" data-id="'+esc(td.id)+'">×</span></div>'; }).join('');
   var todoBody=(todoHtml||'<p class="empty-note">还没有待办。临时想起的小事记在这里，不用挂到目标上。</p>')
     +'<div class="task-edit" style="margin-top:6px"><input type="text" id="todoInput" placeholder="加一件小事…"><button class="btn-mini" data-act="todo-add">添加</button></div>';
   h+='<div class="card acc'+(todoOpen?'':' closed')+'">'
     + accHeadHtml('acc-todo','随手待办', state.todos.length?('共 '+state.todos.length+' 件 · 已完成 '+todoDoneN+' 件'):'不挂目标的小事')
     +'<div class="acc-body" id="todoBody"'+(todoOpen?'':' style="display:none"')+'>'+todoBody+'</div></div>';
-  document.getElementById('view-home').innerHTML=h;
+  return h;
 }
 /* 结营卡：周期走完自动出现，今日任务锁定，引导归档或开新程 */
 function campHtml(g, today){
@@ -1363,7 +1488,7 @@ function campHtml(g, today){
     +'<div class="c-ms">'+msLines+'</div></div>';
   h+='<div class="card"><h3>结营分享卡 <span class="more">截图发出去，庆祝一下</span></h3><div class="share camp-share">'
     +'<div class="s-kicker">人生规划操作系统 · 结营</div>'
-    +'<div class="s-day">'+g.days+' 天 <small>全程完成</small></div>'
+    +'<div class="s-day">'+g.days+' 天 <small>周期已结束</small></div>'
     +'<div class="s-line">完成率 '+pctTxt(ri.rate)+' · 坚持 '+sk.total+' 天 · 最长连续 '+sk.longest+' 天</div>'
     +'<div class="s-bar"><i style="width:100%"></i></div>'
     +'<div class="s-foot"><span>说到做到，这一程我走完了</span><span>'+today+'</span></div></div></div>';
@@ -1392,7 +1517,7 @@ function renderPlan(){
     +'<div class="week-item"><span>本周已记录</span><span>'+ws.days+' 天</span></div></div>';
   h+='<div class="card"><h3>三里程碑 <span class="more">改名会自动存入变更记录</span></h3><div class="tl">';
   g.milestones.forEach(function(m,i){
-    var p=msProgress(g,i,today), stTag = i<ci?'<span class="tag done">已完成</span>':(i===ci?'<span class="tag on">进行中</span>':'<span class="tag todo">未开始</span>');
+    var p=msProgress(g,i,today), stTag = i<ci?'<span class="tag done">阶段已过</span>':(i===ci?'<span class="tag on">进行中</span>':'<span class="tag todo">未开始</span>');
     h+='<div class="ms'+(i===ci?' active':'')+(i<ci?' done':'')+'"><span class="dot"></span>'
       +'<div class="ms-head"><span class="ms-name">'+esc(m.name)+'</span><span class="ms-days">第 '+p.range[0]+'–'+p.range[1]+' 天</span>'+stTag+'</div>'
       +'<div class="subs">'+m.subs.map(function(s){ return '<div class="sub-line"><span class="sub-dot"></span><span>'+esc(s)+'</span></div>'; }).join('')+'</div>'
@@ -1425,8 +1550,10 @@ function cellHtml(g, d, today, readonly){
   if (ds===today && st==='done') cls+=' today done';
   if (ds===today && st==='partial') cls+=' today partial';
   var act='';
-  if (!readonly) act = ds>today ? ' data-act="cell-future"' : ' data-act="cell" data-gid="'+g.id+'" data-date="'+ds+'"';
-  return '<div class="'+cls+'" role="button" tabindex="0" aria-label="第 '+d+' 天，'+stateTxt+'"'+act+'>'+label+'</div>';
+  if (!readonly && ds<=today) act=' data-act="cell" data-gid="'+esc(g.id)+'" data-date="'+ds+'"';
+  var mark=st==='done'?'✓':st==='partial'?'◐':st==='rest'?'':ds<today?'·':'';
+  var attrs=' class="'+cls+'" aria-label="'+ds+'，第 '+d+' 天，'+stateTxt+'"'+act;
+  return act?'<button type="button"'+attrs+'>'+label+(mark?'<small aria-hidden="true">'+mark+'</small>':'')+'</button>':'<span'+attrs+'>'+label+(mark?'<small aria-hidden="true">'+mark+'</small>':'')+'</span>';
 }
 function wallHtml(g, today, readonly){
   var sk=streaks(g,today), segsHtml='';
@@ -1445,10 +1572,11 @@ function wallHtml(g, today, readonly){
     +'<div class="card">'+segsHtml
     +'<div class="legend"><span><i style="background:var(--orange)"></i>已打卡</span><span><i class="half"></i>保底打卡</span><span><i style="background:var(--rest)"></i>休息日</span><span><i style="background:var(--missed)"></i>漏打卡</span><span><i style="background:var(--future)"></i>未开始</span></div>'
     +'<p class="wall-tip">完成率口径：满打卡和保底打卡（完成至少 1 项）都算打卡；休息日不计入分母。'
-    +(readonly?'':'<br>点任意一天的格子，可以补打卡或设为休息日。休息日不会中断连续天数。')+'</p></div>';
+    +(readonly?'':'<br>点已到的日期可补卡或调整休息。休息日不打断连续天数。')+'</p></div>';
 }
 function renderWall(){
   var today=todayStr(), h='<h1 class="page-h1">打卡墙</h1>';
+  if(canLogToday(state.main,today)) h+='<div class="wall-tools"><button class="btn-mini" data-act="jump-today">回到今天</button></div>';
   h+='<div class="card" style="padding-bottom:6px"><h3 style="margin-bottom:2px">'+esc(state.main.name)+' <span class="more">主攻 · '+state.main.days+' 天</span></h3></div>'+wallHtml(state.main,today,false);
   state.minors.forEach(function(mg){ h+='<div class="card" style="padding-bottom:6px"><h3 style="margin-bottom:2px">'+esc(mg.name)+' <span class="more">小目标 · '+mg.days+' 天</span></h3></div>'+wallHtml(mg,today,false); });
   document.getElementById('view-wall').innerHTML=h;
@@ -1459,7 +1587,7 @@ function renderReview(){
   var today=todayStr(), g=state.main, ws=weekStats(g,today), ri=rateInfo(g,today), sk=streaks(g,today), di=dayIndex(g,today), fin=isFinished(g,today);
   var h='<h1 class="page-h1">复盘</h1>';
   var wi=weekIndexOf(g,today);
-  if (wi===1 && ws.days===0 && !fin){
+  if (wi===1 && ws.days===0 && !fin && g.checks[today]!=='rest'){
     h+='<div class="card"><h3>本周复盘 <span class="more">第 1 周</span></h3>'
       +'<p class="carry" style="margin-top:0">第一周刚开始，这里还是一片空白。先去把今天的任务勾掉，周日回到这里，你的第一份周复盘会自动生成。</p></div>';
   } else {
@@ -1467,10 +1595,11 @@ function renderReview(){
       +'<div class="review-big"><div class="rb"><b>'+pctTxt(ws.rate)+'</b><span>本周任务完成率</span></div>'
       +'<div class="rb"><b>'+ws.tasksDone+'/'+ws.tasksTotal+'</b><span>完成任务</span></div>'
       +'<div class="rb"><b>'+ws.weekChecked+' 天</b><span>本周打卡</span></div></div>';
-    if (ws.stuck) h+='<div class="stuck"><b>本周最容易漏的一项：「'+esc(ws.stuck.name)+'」</b>这周漏了 '+ws.stuckMissed+' 次。它已经自动顺延，下周继续；如果总卡住，试试把它拆得更小一点。</div>';
+    if (ws.stuck) h+='<div class="stuck"><b>本周最容易漏的一项：「'+esc(ws.stuck.name)+'」</b>这周漏了 '+ws.stuckMissed+' 次。如果总卡住，试试把它拆小一点。</div>';
     var unchecked=g.tasks.filter(function(t){ return !taskDoneOn(g,today,t.id); });
     if (!fin && di>=1){
-      if (unchecked.length) h+='<p class="carry">今天还没完成的：'+unchecked.map(function(t){ return '「'+esc(t.name)+'」'; }).join('、')+'——不用焦虑，已自动顺延到明天。</p>';
+      if (g.checks[today]==='rest') h+='<p class="carry">今天是休息日，不计作漏做。</p>';
+      else if (unchecked.length) h+='<p class="carry">今天还没完成的：'+unchecked.map(function(t){ return '「'+esc(t.name)+'」'; }).join('、')+'。明天仍会按原计划显示每日任务。</p>';
       else h+='<p class="carry">今天的任务已全部完成 ✓ 这一周，稳稳的。</p>';
     }
     h+='</div>';
@@ -1501,7 +1630,7 @@ function renderReview(){
   if (fin){
     h+='<div class="card"><h3>结营分享卡 <span class="more">亮色版，值得庆祝</span></h3><div class="share camp-share">'
       +'<div class="s-kicker">人生规划操作系统 · 结营</div>'
-      +'<div class="s-day">'+g.days+' 天 <small>全程完成</small></div>'
+      +'<div class="s-day">'+g.days+' 天 <small>周期已结束</small></div>'
       +'<div class="s-line">完成率 '+pctTxt(ri.rate)+' · 坚持 '+sk.total+' 天 · 最长连续 '+sk.longest+' 天</div>'
       +'<div class="s-bar"><i style="width:100%"></i></div>'
       +'<div class="s-foot"><span>说到做到，这一程我走完了</span><span>'+today+'</span></div></div></div>';
@@ -1519,8 +1648,8 @@ function renderReview(){
     h+='<div class="card" id="archListCard"><h3>往期 <span class="more">已归档的目标，只读回看</span></h3>'
       + state.archived.map(function(ag){
           return '<div class="log-item"><span class="lt" style="flex:1"><b>'+esc(ag.name)+'</b><br><span style="color:var(--sub);font-size:12px">'+ag.startDate+' ～ '+periodEnd(ag)+' · '+ag.days+' 天 · '+(ag.archivedAt?('归档于 '+ag.archivedAt):'')+'</span></span>'
-            +'<button class="btn-mini gray" data-act="arch-view" data-gid="'+ag.id+'">回看</button>'
-            +(state.main?'':'<button class="btn-mini" data-act="arch-copy" data-gid="'+ag.id+'">复制设置开新程</button>')
+            +'<button class="btn-mini gray" data-act="arch-view" data-gid="'+esc(ag.id)+'">回看</button>'
+            +(state.main?'':'<button class="btn-mini" data-act="arch-copy" data-gid="'+esc(ag.id)+'">复制设置开新程</button>')
             +'</div>'; }).join('')
       +'</div>';
   }
@@ -1536,7 +1665,7 @@ function renderReview(){
 
 /* ============ 渲染：归档回看（只读） ============ */
 function renderArchive(){
-  var g=archivedById(archiveViewId), today=todayStr();
+  var g=archivedById(archiveViewId), today=g?activeCheckDate(g):todayStr();
   if (!g){ document.getElementById('view-archive').innerHTML='<h1 class="page-h1">往期回顾</h1><div class="card"><p class="empty-note">这个归档找不到了。</p></div>'; return; }
   var ri=rateInfo(g,today), sk=streaks(g,today);
   var h='<h1 class="page-h1">往期回顾</h1>';
@@ -1566,7 +1695,7 @@ function renderArchive(){
     h+='<div class="card"><h3>当时的变更记录</h3>'+lg.slice(0,30).map(function(e){ return '<div class="log-item"><span class="ld">'+esc(e.date)+'</span><span class="lt">'+esc(e.text)+'</span></div>'; }).join('')+'</div>';
   }
   h+='<div class="btn-row"><button class="btn-ghost" data-act="arch-back">返回</button>'
-    +(state.main?'':'<button class="btn" data-act="arch-copy" data-gid="'+g.id+'">复制这程的设置开新程</button>')+'</div>';
+    +((state.main||g.kind==='minor')?'':'<button class="btn" data-act="arch-copy" data-gid="'+esc(g.id)+'">复制这程的设置开新程</button>')+'</div>';
   document.getElementById('view-archive').innerHTML=h;
 }
 
@@ -1580,6 +1709,8 @@ function renderChrome(){
   document.getElementById('app').style.display='block';
   var bars='';
   if (isWeChat()) bars+='<div class="warnbar amber">在微信里打开数据可能丢失：微信内置浏览器存不住长期数据。点右上角「···」→「在浏览器打开」，用 Safari/Chrome 固定打开这个链接。</div>';
+  if (blockedReason) bars+='<div class="warnbar red" role="alert">'+esc(blockedReason)+' <button class="btn-mini" data-act="repair-new">备份原始记录后新建</button></div>';
+  if (failedDraft) bars+='<div class="warnbar red" role="alert">本次改动尚未写入。 <button class="btn-mini" data-act="download-pending">导出待保存内容</button></div>';
   if (!safeStore.persistent()) bars+='<div class="warnbar red">当前环境存不住数据（可能是无痕模式或应用内预览），关掉页面就会丢。请用 Safari/Chrome 打开这个链接再用。</div>';
   document.getElementById('warnBars').innerHTML=bars;
   var exBar=document.getElementById('exampleBar');
@@ -1591,6 +1722,10 @@ function renderChrome(){
   document.getElementById('tabbar').style.display = state.main ? 'flex' : 'none';
   var sl=document.getElementById('setStoreLine');
   if (sl) sl.textContent = safeStore.persistent() ? '数据保存在这台设备的浏览器里。换设备或清缓存前，记得先导出备份。' : '⚠ 当前环境存不住数据，关掉页面就会丢。请用 Safari/Chrome 打开这个链接。';
+  var origB=document.getElementById('downloadOriginalBtn');
+  if(origB) origB.hidden=safeStore.get('plan-recovery-original-v1')===null;
+  var restoreBtn=document.getElementById('restoreLastBtn');
+  if(restoreBtn) restoreBtn.hidden=!safeStore.get(IMPORT_BACKUP_KEY) || exampleSession;
   var ab=document.getElementById('setArchBtn');
   if (ab){
     var an=state.archived.length;
@@ -1680,11 +1815,20 @@ function openGoalSheet(){
   openOverlay('goalSheet');
 }
 
-function onClick(e){
-  /* 兜底护栏：任何分支异常都不许让界面无声死掉，至少重渲染回一致状态 */
-  try { handleClick(e); }
-  catch(err){ try{ renderAll(); }catch(e2){} }
+function reportActionError(err){
+  try{ renderChrome(); }catch(e){}
+  showToast(err&&err.safeToShow?err.message:'操作未完成。原记录未自动清除，请检查后再试。');
+  if(err&&!err.safeToShow && typeof console!=='undefined') console.error(err);
 }
+function withWriteLock(job){
+  var guarded=function(){ try{ job(); }catch(e){ reportActionError(e); } };
+  if(typeof navigator!=='undefined' && navigator.locks && typeof navigator.locks.request==='function'){
+    return navigator.locks.request('plan-os-write',guarded).catch(function(e){ reportActionError(e); });
+  }
+  guarded();
+}
+function onClick(e){ withWriteLock(function(){handleClick(e);}); }
+
 function handleClick(e){
   var tb=e.target.closest ? e.target.closest('#tabbar button') : null;
   if (tb){ go(tb.getAttribute('data-view')); return; }
@@ -1706,22 +1850,40 @@ function handleClick(e){
       navigator.clipboard.writeText(ta.value).then(function(){ done(true); }, function(){ ta.select(); try{ done(document.execCommand('copy')); }catch(e2){ done(false); } });
     } else { ta.select(); try{ done(document.execCommand('copy')); }catch(e3){ done(false); } }
     return; }
-  if (act==='bk-download'){
+  if (act==='bk-download'||act==='download-pending'||act==='download-original'){
     try{
-      var blob=new Blob([serializeState()], { type:'application/json' });
+      var blob=new Blob([act==='download-pending'?failedDraft:act==='download-original'?safeStore.get('plan-recovery-original-v1'):serializeState()], { type:'application/json' });
       var a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-      a.download='人生规划备份-'+today+'.json'; document.body.appendChild(a); a.click();
+      a.download=(act==='download-pending'?'待保存内容-':act==='download-original'?'恢复前原始记录-':'人生规划备份-')+today+'.json'; document.body.appendChild(a); a.click();
       document.body.removeChild(a); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
       showToast('备份文件已下载');
     }catch(e4){ showToast('下载失败，请用复制备份码'); }
     return; }
   if (act==='imp-do'){
     var txt=(document.getElementById('impText').value||'');
-    var res=importFromText(txt);
-    if (!res.ok){ showToast(res.reason); return; }
-    closeOverlay('backupSheet'); suDraft=null; curView='home'; renderAll();
-    showToast('导入成功，原数据已自动备份');
-    return; }
+    var incoming=parseBackup(txt);
+    if(!incoming){ showToast('备份无效或版本不支持，原数据未改动'); return; }
+    if(exampleSession){ showToast('请先退出示例，再导入真实数据'); return; }
+    showModal({title:'确认覆盖当前计划？', body:'将恢复「'+(incoming.state.main?incoming.state.main.name:'无当前主攻计划')+'」、'+incoming.state.minors.length+' 个小目标、'+incoming.state.archived.length+' 个归档。当前记录会先备份，再执行覆盖。', confirmText:'确认恢复', onConfirm:function(){
+      var msg=importFromText(txt); closeOverlay('backupSheet'); suDraft=null; curView='home'; renderAll(); showToast(msg);
+    }}); return; }
+  if(act==='repair-new'){
+    showModal({title:'备份现有文件后新建？',body:'原始记录无法直接打开。只有确认原文件已另外保存在这台浏览器里，才会启用空白计划；没有先备份就不会覆盖。建议你另下载一份原文件。',confirmText:'备份并新建',onConfirm:function(){
+      var bad=blockedRaw;
+      if(bad===null)return;
+      if(readDisk()!==diskBaseline)throw safeError('另一个页面已修改记录。请刷新后再试。');
+      if(!safeStore.set('plan-recovery-original-v1',bad)) throw safeError('未能保存原始记录，已取消新建。');
+      var reason=blockedReason; blockedRaw=null;blockedReason='';
+      try{state=emptyState();save();}catch(e){blockedRaw=bad;blockedReason=reason;throw e;}
+      suDraft=null;curView='setup';renderAll();showToast('原始记录已保留，现可新建计划');
+    }});return;
+  }
+  if (act==='restore-last'){
+    var previous=safeStore.get(IMPORT_BACKUP_KEY), r=parseBackup(previous);
+    if(!r){ showToast('上次快照无法直接恢复，当前资料未修改'); return; }
+    showModal({title:'恢复上次操作前的数据？',body:'将恢复「'+(r.state.main?r.state.main.name:'无当前主攻计划')+'」。现在的记录也会先备份。',confirmText:'恢复',onConfirm:function(){
+      var msg=importFromText(previous); closeOverlay('settingsSheet'); suDraft=null; curView='home'; renderAll(); showToast(msg);
+    }});return; }
   /* ---- 引导 ---- */
   if (act==='su-detail-toggle'){ syncDraftInputs(); suDetailsOpen=!suDetailsOpen; renderSetup(); return; }
   if (act==='su-tpl'){ syncDraftInputs(); var d0=ensureDraft();
@@ -1754,7 +1916,7 @@ function handleClick(e){
     closeOverlay('settingsSheet');
     if (isExampleMode()){ enterExample(); curView='home'; renderAll(); return; }
     if (state.main || state.log.length || state.todos.length){
-      showModal({ title:'载入示例体验？', body:'会先自动备份你现在的计划再载入示例。示例模式下点顶部「返回我的计划」即可恢复，不会丢数据。',
+      showModal({ title:'载入示例体验？', body:'示例在独立的临时空间，不会覆盖你的计划和归档。点顶部「返回我的计划」即可退出。',
         confirmText:'载入示例', onConfirm:function(){ enterExample(); curView='home'; renderAll(); } });
       return;
     }
@@ -1774,7 +1936,7 @@ function handleClick(e){
       return;
     }
     showModal({ title:'⚠ 清空全部数据？', danger:true, confirmText:'确认清空',
-      body:'将删除主攻目标、全部小目标、打卡记录、复盘与变更记录。此操作不可恢复，删了就找不回来了。建议先导出一份备份。',
+      body:'将删除主攻目标、全部小目标、打卡记录、复盘与变更记录。清空前会保存一份本地撤销备份，也建议先导出独立备份。',
       onConfirm:doClearAll });
     return; }
   /* ---- 归档与回看 ---- */
@@ -1795,7 +1957,7 @@ function handleClick(e){
   if (act==='arch-view'){ archiveViewId=el.getAttribute('data-gid'); go('archive'); return; }
   if (act==='arch-back'){ archiveViewId=null; go(state.main?'review':'setup'); return; }
   if (act==='arch-copy'){
-    var src=archivedById(el.getAttribute('data-gid')); if (!src) return;
+    var src=archivedById(el.getAttribute('data-gid')); if (!src || src.kind==='minor') return;
     if (state.main){ showToast('已有主攻目标，先归档它再复制上程'); return; }
     suDraft={ id:uid(), kind:'main', templateId:src.templateId, name:src.name, identity:src.identity||'', why:src.why||'',
       startDate:today, days:src.days,
@@ -1808,18 +1970,19 @@ function handleClick(e){
     return; }
   if (act==='goto-review'){ go('review'); return; }
   /* ---- 总览提醒条 / 引导 ---- */
-  if (act==='rescue-rest'){ var rg=state.main; if (rg){ setCheck(rg, el.getAttribute('data-date'), 'rest'); save(); keepScroll(function(){ renderAll(); }); showToast('已设为休息日，连续天数不断'); } return; }
+  if (act==='rescue-rest'){ var rg=state.main, rd0=el.getAttribute('data-date'); if (rg && isDateStr(rd0) && rd0>=rg.startDate && rd0<today && rd0<=periodEnd(rg)){ rg.manualChecks=rg.manualChecks||{}; rg.manualChecks[rd0]='rest'; adoptRules(rg,today); setCheck(rg, rd0, 'rest'); save(); keepScroll(renderAll); showToast('已设为休息日，连续天数不断'); } return; }
   if (act==='week-reminder-go'){ setUiPref('weekSeen-'+weekStartOf(today), true); go('review'); return; }
   if (act==='week-reminder-x'){ setUiPref('weekSeen-'+weekStartOf(today), true); keepScroll(function(){ renderAll(); }); return; }
   if (act==='ms-card-x'){ setUiPref('msSeen-'+state.main.id+'-'+el.getAttribute('data-ci'), true); keepScroll(function(){ renderAll(); }); return; }
   if (act==='guide-close'){ setUiPref('guideOff', true); keepScroll(function(){ renderAll(); }); return; }
   /* ---- 任务勾选（带 Toast 反馈） ---- */
-  if (act==='toggle-task'){ var g=goalById(el.getAttribute('data-gid')); if (!g) return;
+  if (act==='toggle-task'){ var g=goalById(el.getAttribute('data-gid')); if (!g || !canLogToday(g,today) || g.checks[today]==='rest' || !g.tasks.some(function(t){return t.id===el.getAttribute('data-tid');})) return;
     var wasDone=taskDoneOn(g, today, el.getAttribute('data-tid'));
     keepScroll(function(){ toggleTask(g, today, el.getAttribute('data-tid')); save(); renderAll(); });
+    var tid0=el.getAttribute('data-tid'); var focus=document.querySelectorAll('#view-home .task-button'); for(var fi=0;fi<focus.length;fi++)if(focus[fi].getAttribute('data-tid')===tid0){focus[fi].focus({preventScroll:true});break;}
     showToast(wasDone ? '已取消这一项' : '✓ 已完成一项');
     return; }
-  if (act==='toggle-weekly'){ var wg2=goalById(el.getAttribute('data-gid')); if (!wg2) return;
+  if (act==='toggle-weekly'){ var wg2=goalById(el.getAttribute('data-gid')); if (!wg2 || !canLogToday(wg2,today) || !wg2.weeklyTasks.some(function(t){return t.id===el.getAttribute('data-tid');})) return;
     var wWas=weeklyDoneOn(wg2, weekStartOf(today), el.getAttribute('data-tid'));
     keepScroll(function(){ toggleWeeklyTask(wg2, weekStartOf(today), el.getAttribute('data-tid')); save(); renderAll(); });
     showToast(wWas ? '已取消这一项' : '✓ 本周任务完成一项');
@@ -1850,11 +2013,12 @@ function handleClick(e){
     logChange(today, '添加小目标「'+nm+'」'); save(); renderAll(); showToast('小目标已添加'); return; }
   if (act==='minor-edit'){ var meg=goalById(el.getAttribute('data-gid')); if (meg) openMinorSheet(meg); return; }
   if (act==='minor-del'){ var mdg=goalById(el.getAttribute('data-gid')); if (!mdg) return;
-    showModal({ title:'删除小目标「'+mdg.name+'」？', danger:true, confirmText:'删除',
-      body:'它的每日任务和打卡记录会一起删掉，主攻目标不受影响。',
+    showModal({ title:'归档小目标「'+mdg.name+'」？', confirmText:'归档',
+      body:'释放一个小目标名额，已有打卡会一起归档，主攻目标不受影响。',
       onConfirm:function(){
         state.minors=state.minors.filter(function(m){ return m.id!==mdg.id; });
-        logChange(todayStr(), '删除小目标「'+mdg.name+'」'); save(); renderAll(); showToast('小目标已删除');
+        mdg.archivedAt=todayStr(); if(!mdg.milestones.length)mdg.milestones=[{name:'起步',subs:[]},{name:'保持',subs:[]},{name:'完成',subs:[]}]; state.archived.unshift(mdg);
+        logChange(todayStr(), '归档小目标「'+mdg.name+'」'); save(); renderAll(); showToast('小目标已归档，可在往期回看');
       } });
     return; }
   if (act==='minor-save'){
@@ -1865,10 +2029,11 @@ function handleClick(e){
     if (!nn){ mw.textContent='名字不能为空。'; mw.classList.add('show'); return; }
     if (!nl.length){ mw.textContent='至少留一个每日任务。'; mw.classList.add('show'); return; }
     if (nn!==sg.name) logChange(today, '小目标改名：「'+sg.name+'」→「'+nn+'」');
-    sg.tasks=nl.map(function(x){ var old=null; sg.tasks.forEach(function(t){ if (t.name===x) old=t; });
-      return old || { id:uid(), name:x, createdAt:today }; });
-    var newIds={}; sg.tasks.forEach(function(t){ newIds[t.id]=1; });
-    Object.keys(sg.taskLog).forEach(function(ds){ sg.taskLog[ds]=sg.taskLog[ds].filter(function(x){ return newIds[x]; }); if (!sg.taskLog[ds].length) delete sg.taskLog[ds]; });
+    if(new Set(nl).size!==nl.length){mw.textContent='每个任务请用不同的名字。';mw.classList.add('show');return;}
+    var oldTs=sg.tasks.slice(), used=new Set();
+    sg.tasks=nl.map(function(x){ var old=oldTs.find(function(t){return t.name===x&&!used.has(t.id);});
+      if(old){used.add(old.id);return old;}return {id:uid(),name:x,createdAt:today}; });
+    oldTs.forEach(function(t){if(!used.has(t.id))retireTask(sg,t,false,today);});
     sg.name=nn; bustDateCache(sg); save(); closeOverlay('minorSheet'); renderAll(); showToast('小目标已保存'); return; }
   /* ---- 基本信息编辑 ---- */
   if (act==='goal-edit'){ openGoalSheet(); return; }
@@ -1879,6 +2044,11 @@ function handleClick(e){
     var gw2=(document.getElementById('giWhy').value||'').replace(/^\s+|\s+$/g,'');
     var gs2=document.getElementById('giStart').value, gd2=+document.getElementById('giDays').value;
     if (!gn){ showToast('目标名字不能为空'); return; }
+    var newStart=isDateStr(gs2)?gs2:gg.startDate, newDays=PERIODS.indexOf(gd2)>=0?gd2:gg.days;
+    var newEnd=addDays(newStart,newDays-1), kDates=Object.keys(gg.checks).concat(Object.keys(gg.taskLog));
+    if(kDates.some(function(x){return x<newStart||x>newEnd;})){
+      showToast('新周期会排除已有打卡。原记录未改；先归档再开新计划。');return;
+    }
     if (gn!==gg.name){ logChange(today, '目标改名：「'+gg.name+'」→「'+gn+'」'); gg.name=gn; }
     gg.identity=gi2; gg.why=gw2;
     if (isDateStr(gs2) && gs2!==gg.startDate){ logChange(today, '开始日期调整：'+gg.startDate+' → '+gs2); gg.startDate=gs2; }
@@ -1893,13 +2063,23 @@ function handleClick(e){
     else { state.main.tasks.push(nt); logChange(today, '每日任务新增：「'+tv+'」'); }
     save(); keepScroll(function(){ renderView('plan'); }); return; }
   if (act==='plan-task-del'||act==='planw-task-del'){
-    var isW2 = act==='planw-task-del', dtid=el.getAttribute('data-tid'), tname='';
-    var list2 = isW2 ? state.main.weeklyTasks : state.main.tasks;
-    for (var q=0;q<list2.length;q++) if (list2[q].id===dtid){ tname=list2[q].name; list2.splice(q,1); break; }
-    if (!isW2) purgeTaskRefs(state.main, dtid);
-    else { Object.keys(state.main.weeklyLog).forEach(function(wk){ state.main.weeklyLog[wk]=state.main.weeklyLog[wk].filter(function(x){ return x!==dtid; }); }); }
-    logChange(today, (isW2?'每周任务':'每日任务')+'删除：「'+tname+'」'); save(); keepScroll(function(){ renderView('plan'); }); return; }
+    var isW2=act==='planw-task-del', dtid=el.getAttribute('data-tid'), g2=state.main;
+    var list2=isW2?g2.weeklyTasks:g2.tasks;
+    var victim=list2.find(function(t){return t.id===dtid;}); if(!victim) return;
+    if(!isW2&&list2.length===1){showToast('至少保留一项每日任务');return;}
+    showModal({title:'停止任务「'+victim.name+'」？',body:'以后不再安排这项任务；已有打卡和任务明细会保留。',confirmText:'停止任务',onConfirm:function(){
+      list2.splice(list2.indexOf(victim),1); retireTask(g2,victim,isW2,today);
+      logChange(today,'停止任务「'+victim.name+'」'); save(); keepScroll(function(){renderView('plan');});
+    }}); return;
+  }
+
   /* ---- 打卡墙 ---- */
+  if(act==='jump-today'){ var tc=document.querySelector('#view-wall .cell.today');if(tc){tc.scrollIntoView({block:'center'}); if(tc.focus)tc.focus({preventScroll:true});}return; }
+  if(act==='resume-today'){
+    var rg2=state.main; if(!rg2||!canLogToday(rg2,today))return;
+    if(rg2.manualChecks)delete rg2.manualChecks[today];
+    setCheck(rg2,today,autoCheck(rg2,today));save();keepScroll(renderAll);return;
+  }
   if (act==='cell-future'){ showToast('这一天还没到，先把今天过好'); return; }
   if (act==='cell'){ var cg=goalById(el.getAttribute('data-gid')); if (!cg) return;
     var ds=el.getAttribute('data-date'); cmTarget={ gid:cg.id, date:ds };
@@ -1908,9 +2088,14 @@ function handleClick(e){
     document.getElementById('cmSub').textContent='目标「'+cg.name+'」· 当前状态：'+(cur==='done'?'已打卡':cur==='partial'?'保底打卡（部分完成）':cur==='rest'?'休息日':'未打卡');
     openOverlay('cellMenu'); return; }
   if (act==='cm-done'||act==='cm-rest'||act==='cm-clear'){ if (!cmTarget) return; var mg2=goalById(cmTarget.gid); if (!mg2){ closeMenu(); return; }
-    if (act==='cm-done'){ setCheck(mg2, cmTarget.date, 'done'); /* 只写 checks，不回填 taskLog */ }
-    if (act==='cm-rest'){ setCheck(mg2, cmTarget.date, 'rest'); delete mg2.taskLog[cmTarget.date]; bustDateCache(mg2); }
-    if (act==='cm-clear'){ setCheck(mg2, cmTarget.date, null); }
+    var target=cmTarget.date;
+    if(!isDateStr(target)||target>today||target<mg2.startDate||target>periodEnd(mg2)){showToast('只能修改计划周期内已到的日期');return;}
+    mg2.manualChecks=mg2.manualChecks||{};
+    var action=act==='cm-done'?'done':act==='cm-rest'?'rest':null;
+    if(action)mg2.manualChecks[target]=action;else delete mg2.manualChecks[target];
+    if(action==='rest')adoptRules(mg2,today);
+    setCheck(mg2,target,action===null?autoCheck(mg2,target):action);
+
     save(); closeMenu(); renderAll(); return; }
   if (act==='cm-close'){ closeMenu(); return; }
   /* ---- 复盘 ---- */
@@ -1937,6 +2122,7 @@ function onChange(e){
     if (file && typeof FileReader!=='undefined'){
       var rd=new FileReader();
       rd.onload=function(){ var ta=document.getElementById('impText'); if (ta) ta.value=String(rd.result||''); showToast('备份文件已读取，点「导入并恢复」确认'); };
+      rd.onerror=function(){ showToast('文件读取失败，原记录未改动'); };
       rd.readAsText(file);
     }
     return;
@@ -1946,24 +2132,34 @@ function onChange(e){
   var today=todayStr(), g=state.main;
   if (!g) return;
   if (f==='plan-ms-name'){ var i=+e.target.getAttribute('data-i'), old=g.milestones[i].name, nv=e.target.value.replace(/^\s+|\s+$/g,'');
-    if (nv && nv!==old){ g.milestones[i].name=nv; logChange(today, '里程碑改名：「'+old+'」→「'+nv+'」'); save(); keepScroll(function(){ renderView('plan'); }); } return; }
+    if (nv && nv!==old){ g.milestones[i].name=nv; logChange(today, '里程碑改名：「'+old+'」→「'+nv+'」'); save(); } return; }
   if (f==='plan-ms-subs'){ var j=+e.target.getAttribute('data-i');
     var lines=e.target.value.split('\n').map(function(s){ return s.replace(/^\s+|\s+$/g,''); }).filter(Boolean);
-    if (lines.join('|')!==g.milestones[j].subs.join('|')){ g.milestones[j].subs=lines; logChange(today, '更新里程碑「'+g.milestones[j].name+'」的子目标'); save(); keepScroll(function(){ renderView('plan'); }); } return; }
+    if (lines.join('|')!==g.milestones[j].subs.join('|')){ g.milestones[j].subs=lines; logChange(today, '更新里程碑「'+g.milestones[j].name+'」的子目标'); save(); } return; }
   if (f==='plan-task-name'||f==='planw-task-name'){
     var list3 = f==='plan-task-name' ? g.tasks : g.weeklyTasks, ttid=e.target.getAttribute('data-tid'), nv2=e.target.value.replace(/^\s+|\s+$/g,'');
     list3.forEach(function(t){ if (t.id===ttid && nv2 && nv2!==t.name){ logChange(today, (f==='plan-task-name'?'每日任务':'每周任务')+'改名：「'+t.name+'」→「'+nv2+'」'); t.name=nv2; } });
-    save(); keepScroll(function(){ renderView('plan'); }); return; }
+    save(); return; }
 }
 
 /* ============ 初始化 ============ */
-try{ load(); }catch(e){ state=emptyState(); }
+try{ load(); }catch(e){ blockedRaw=diskBaseline||''; blockedReason='原始记录无法安全读取，未覆盖。'; state=emptyState(); }
 if (typeof document!=='undefined' && document.addEventListener){
   document.addEventListener('click', onClick);
   document.addEventListener('input', onInput);
-  document.addEventListener('change', onChange);
+  document.addEventListener('change', function(e){withWriteLock(function(){onChange(e);});});
   /* 格子键盘可达：Enter/空格触发 */
   document.addEventListener('keydown', function(e){
+    if (overlayStack.length){
+      if(e.key==='Escape'){e.preventDefault();closeTopOverlay();return;}
+      if(e.key==='Tab'){
+        var top=document.getElementById(overlayStack[overlayStack.length-1]);
+        var els=Array.prototype.filter.call(top.querySelectorAll('button,input,textarea,select,[href]'),function(o){return !o.disabled&&o.getClientRects().length;});
+        if(els.length&&((e.shiftKey&&document.activeElement===els[0])||(!e.shiftKey&&document.activeElement===els[els.length-1]))){
+          e.preventDefault();els[e.shiftKey?els.length-1:0].focus();return;
+        }
+      }
+    }
     if ((e.key==='Enter'||e.key===' ') && e.target && e.target.getAttribute){
       var a=e.target.getAttribute('data-act');
       if (a==='cell' || a==='cell-future'){ if (e.preventDefault) e.preventDefault(); onClick({ target:e.target }); }
@@ -2013,8 +2209,8 @@ if (typeof document!=='undefined' && document.addEventListener){
   if (gi) gi.addEventListener('keydown', function(e){ if (e.key==='Enter') doUnlock(); });
   try{ renderAll(); }
   catch(err){
-    /* 初始化渲染抛错：隔离坏数据、重置并重渲染，绝不白屏 */
-    try{ quarantine(safeStore.get(LS_KEY)); state=emptyState(); save(); recoveredNote='检测到数据异常，已隔离备份并重置，可以放心重新开始'; renderAll(); }catch(e2){}
+    /* 渲染失败时绝不清除用户数据。 */
+    try{ blockedRaw=diskBaseline||''; blockedReason='页面无法安全显示这份记录，原数据未改动，可从设置导出。'; state=emptyState(); renderAll(); }catch(e2){}
   }
 }
 if (typeof window!=='undefined' && window.addEventListener){
